@@ -398,8 +398,8 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Add fixed deposit") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).imePadding()) {
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ExposedDropdownMenuBox(expanded = bankMenu, onExpandedChange = { bankMenu = !bankMenu }) {
                         OutlinedTextField(bank, {}, readOnly = true, label = { Text("Select bank *") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(bankMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
                         ExposedDropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
