@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,7 +86,8 @@ fun KanakkuPullaApp(vm: FdViewModel) {
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF205642))) {
-        CompositionLocalProvider(LocalDensity provides LocalDensity.current.copy(fontScale = fontScale)) {
+        val currentDensity = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(currentDensity.density, fontScale)) {
             Scaffold(
                 topBar = {
                     TopAppBar(
