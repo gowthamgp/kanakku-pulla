@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +61,7 @@ class FdViewModel(private val dao: FixedDepositDao) : ViewModel() {
     }
 }
 
-private val indianBanks = listOf("State Bank of India", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak Mahindra Bank", "Bank of Baroda", "Punjab National Bank", "Canara Bank", "Union Bank of India", "Indian Bank", "Bank of India", "Central Bank of India", "Indian Overseas Bank", "UCO Bank", "IDBI Bank", "YES Bank", "IndusInd Bank", "Federal Bank", "South Indian Bank", "Karnataka Bank", "Tamilnad Mercantile Bank", "City Union Bank", "Karur Vysya Bank", "RBL Bank", "Bandhan Bank", "AU Small Finance Bank", "Ujjivan Small Finance Bank", "Equitas Small Finance Bank", "Other / Custom")
+private val indianBanks = listOf("State Bank of India", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak Mahindra Bank", "Bank of Baroda", "Punjab National Bank", "Canara Bank", "Union Bank of India", "Indian Bank", "Bank of India", "Central Bank of India", "Indian Overseas Bank", "UCO Bank", "IDBI Bank", "YES Bank", "IndusInd Bank", "Federal Bank", "South Indian Bank", "Karnataka Bank", "Tamilnad Mercantile Bank", "City Union Bank", "Karur Vysya Bank", "RBL Bank", "Bandhan Bank", "AU Small Finance Bank", "Ujjivan Small Finance Bank", "Equitas Small Finance Bank", "DBS Bank India", "Other / Custom")
 private fun formatIndianAmount(raw: String): String {
     val clean = raw.replace(",", "").filter { it.isDigit() || it == '.' }
     if (clean.isBlank()) return ""
@@ -477,14 +478,30 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
 @Composable
 private fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
     val context = LocalContext.current
-    OutlinedButton(onClick = {
-        val c = java.util.Calendar.getInstance()
-        val p = value.split("-")
-        if (p.size == 3) runCatching { c.set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
-        DatePickerDialog(context, { _, y, m, d ->
-            onValueChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d))
-        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
-    }, modifier = Modifier.fillMaxWidth()) {
-        Text(if (value.isBlank()) "$label: Choose date" else "$label: $value")
-    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        label = { Text(label) },
+        placeholder = { Text("DD MMM YYYY") },
+        trailingIcon = { Icon(Icons.Default.DateRange, contentDescription = "Choose date") },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                val calendar = java.util.Calendar.getInstance()
+                val parts = value.split("-")
+                if (parts.size == 3) runCatching {
+                    calendar.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+                }
+                DatePickerDialog(
+                    context,
+                    { _, year, month, day ->
+                        onValueChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, day))
+                    },
+                    calendar.get(java.util.Calendar.YEAR),
+                    calendar.get(java.util.Calendar.MONTH),
+                    calendar.get(java.util.Calendar.DAY_OF_MONTH)
+                ).show()
+            }
+    )
 }
