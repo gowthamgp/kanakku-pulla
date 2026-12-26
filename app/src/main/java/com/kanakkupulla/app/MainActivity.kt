@@ -390,6 +390,8 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
     var rate by remember { mutableStateOf("") }
     var opening by remember { mutableStateOf("") }
     var maturity by remember { mutableStateOf("") }
+    var tenureYears by remember { mutableStateOf("1") }
+    var tenureMonths by remember { mutableStateOf("0") }
     var frequency by remember { mutableStateOf("Monthly") }
     var form by remember { mutableStateOf("Pending") }
     AlertDialog(
@@ -409,8 +411,24 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
                     OutlinedTextField(reference, { reference = it }, label = { Text("FD reference number") }, singleLine = true)
                     OutlinedTextField(amount, { amount = formatIndianAmount(it) }, label = { Text("Deposit amount (₹) *") }, supportingText = { Text("Indian format, e.g. 12,50,000") }, singleLine = true)
                     OutlinedTextField(rate, { rate = it }, label = { Text("Annual interest rate (%) *") }, singleLine = true)
-                    DateField("Opening date", opening, { opening = it })
-                    DateField("Maturity date *", maturity, { maturity = it })
+                    DateField("Opening date *", opening, { opening = it })
+                    Text("Maturity period", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(tenureYears, { tenureYears = it.filter(Char::isDigit).take(2) }, label = { Text("Years") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(tenureMonths, { tenureMonths = it.filter(Char::isDigit).take(2) }, label = { Text("Months") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    val calculatedMaturity = remember(opening, tenureYears, tenureMonths) {
+                        runCatching {
+                            java.time.LocalDate.parse(opening)
+                                .plusYears(tenureYears.toLongOrNull() ?: 0L)
+                                .plusMonths(tenureMonths.toLongOrNull() ?: 0L).toString()
+                        }.getOrNull().orEmpty()
+                    }
+                    if (calculatedMaturity.isNotBlank()) {
+                        Text("Calculated maturity date: $calculatedMaturity", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Text("Choose the opening date and enter the deposit period to calculate maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("Interest payout frequency", style = MaterialTheme.typography.labelLarge)
                     var menu by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { menu = !menu }) {
@@ -436,7 +454,7 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         confirmButton = {
             TextButton(
                 enabled = (if (bank == "Other / Custom") customBank.isNotBlank() else bank.isNotBlank()) && (amount.replace(",", "").toDoubleOrNull() ?: 0.0) > 0 &&
-                    (rate.toDoubleOrNull() ?: -1.0) >= 0 && maturity.isNotBlank(),
+                    (rate.toDoubleOrNull() ?: -1.0) >= 0 && opening.isNotBlank() && (tenureYears.toIntOrNull() ?: 0) + (tenureMonths.toIntOrNull() ?: 0) > 0 && runCatching { java.time.LocalDate.parse(opening) }.isSuccess,
                 onClick = {
                     onSave(FixedDeposit(
                         bankName = (if (bank == "Other / Custom") customBank else bank).trim(),
@@ -445,7 +463,7 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
                         principalAmount = amount.replace(",", "").toDouble(),
                         annualRate = rate.toDouble(),
                         openingDate = opening.trim(),
-                        maturityDate = maturity.trim(),
+                        maturityDate = java.time.LocalDate.parse(opening).plusYears(tenureYears.toLongOrNull() ?: 0L).plusMonths(tenureMonths.toLongOrNull() ?: 0L).toString(),
                         payoutFrequency = frequency,
                         form121Status = form
                     ))
