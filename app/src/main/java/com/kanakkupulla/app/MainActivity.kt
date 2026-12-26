@@ -5,16 +5,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -54,19 +59,23 @@ class FdViewModel(private val dao: FixedDepositDao) : ViewModel() {
 }
 
 private enum class SortMode { MATURITY, AMOUNT_HIGH, AMOUNT_LOW, RATE_HIGH, BANK }
+private enum class AppTab { DASHBOARD, DEPOSITS, SETTINGS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KanakkuPullaApp(vm: FdViewModel) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("kanakku_pulla_settings", android.content.Context.MODE_PRIVATE) }
     val deposits by vm.deposits.collectAsStateWithLifecycle()
+    var selectedTab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var showAdd by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var groupByBank by remember { mutableStateOf(true) }
     var sortMode by remember { mutableStateOf(SortMode.MATURITY) }
-    var fontScale by remember { mutableFloatStateOf(1f) }
+    var fontScale by remember { mutableFloatStateOf(preferences.getFloat("font_scale", 1.0f)) }
     val money = remember { NumberFormat.getCurrencyInstance(Locale("en", "IN")) }
-    val total = deposits.filter { it.status == "Active" }.sumOf { it.principalAmount }
-    val monthly = deposits.filter { it.status == "Active" }.sumOf { it.estimatedMonthlyInterest }
+    val activeDeposits = deposits.filter { it.status == "Active" }
+    val total = activeDeposits.sumOf { it.principalAmount }
+    val monthly = activeDeposits.sumOf { it.estimatedMonthlyInterest }
     val sorted = when (sortMode) {
         SortMode.MATURITY -> deposits.sortedBy { it.maturityDate }
         SortMode.AMOUNT_HIGH -> deposits.sortedByDescending { it.principalAmount }
@@ -74,93 +83,264 @@ fun KanakkuPullaApp(vm: FdViewModel) {
         SortMode.RATE_HIGH -> deposits.sortedByDescending { it.annualRate }
         SortMode.BANK -> deposits.sortedBy { it.bankName.lowercase() }
     }
+
     MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF205642))) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Column { Text("Kanakku Pulla", fontWeight = FontWeight.Bold); Text("கணக்கு புள்ள", style = MaterialTheme.typography.labelMedium) } },
-                    actions = { IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings") } }
-                )
-            },
-            floatingActionButton = { FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Add fixed deposit") } }
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("Total FD investment", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .8f))
-                        Text(money.format(total), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Estimated monthly interest", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .8f))
-                        Text(money.format(monthly), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("My Fixed Deposits", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Group by bank", style = MaterialTheme.typography.labelMedium)
-                        Switch(checked = groupByBank, onCheckedChange = { groupByBank = it })
-                    }
-                }
-                var expandedSort by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(onClick = { expandedSort = true }) { Text("Sort: ${when(sortMode){SortMode.MATURITY->"Maturity";SortMode.AMOUNT_HIGH->"Amount ↓";SortMode.AMOUNT_LOW->"Amount ↑";SortMode.RATE_HIGH->"Interest rate ↓";SortMode.BANK->"Bank A–Z"}}") }
-                    DropdownMenu(expanded = expandedSort, onDismissRequest = { expandedSort = false }) {
-                        listOf("Maturity date" to SortMode.MATURITY, "Amount: high to low" to SortMode.AMOUNT_HIGH, "Amount: low to high" to SortMode.AMOUNT_LOW, "Interest rate: high to low" to SortMode.RATE_HIGH, "Bank name A–Z" to SortMode.BANK).forEach { (label, mode) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { sortMode = mode; expandedSort = false })
-                        }
-                    }
-                }
-                if (deposits.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("No fixed deposits added yet", style = MaterialTheme.typography.titleMedium)
-                            Text("Tap + to add the first FD", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                } else if (groupByBank) {
-                    LazyColumn(contentPadding = PaddingValues(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val grouped = sorted.groupBy { it.bankName }
-                        grouped.forEach { (bank, itemsForBank) ->
-                            item(key = bank) {
-                                var expanded by remember(bank) { mutableStateOf(true) }
-                                val bankTotal = itemsForBank.sumOf { it.principalAmount }
-                                val bankMonthly = itemsForBank.sumOf { it.estimatedMonthlyInterest }
-                                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                                    Column(Modifier.padding(14.dp)) {
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(bank, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                                Text("${itemsForBank.size} deposit(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            Text(money.format(bankTotal), fontWeight = FontWeight.Bold)
-                                            IconButton(onClick = { expanded = !expanded }) { Text(if (expanded) "−" else "+") }
-                                        }
-                                        Text("Monthly interest equivalent: ${money.format(bankMonthly)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-                                        if (expanded) itemsForBank.forEach { fd -> FdRow(fd, money) }
-                                    }
-                                }
+        CompositionLocalProvider(LocalDensity provides LocalDensity.current.copy(fontScale = fontScale)) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text("Kanakku Pulla", fontWeight = FontWeight.Bold)
+                                Text("கணக்கு புள்ள", style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                    )
+                },
+                bottomBar = {
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.DASHBOARD,
+                            onClick = { selectedTab = AppTab.DASHBOARD },
+                            icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
+                            label = { Text("Dashboard") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.DEPOSITS,
+                            onClick = { selectedTab = AppTab.DEPOSITS },
+                            icon = { Icon(Icons.Default.AccountBalance, contentDescription = "My FDs") },
+                            label = { Text("My FDs") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == AppTab.SETTINGS,
+                            onClick = { selectedTab = AppTab.SETTINGS },
+                            icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                            label = { Text("Settings") }
+                        )
                     }
-                } else {
-                    LazyColumn(contentPadding = PaddingValues(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(sorted, key = { it.id }) { FdRow(it, money) }
+                },
+                floatingActionButton = {
+                    if (selectedTab == AppTab.DEPOSITS) {
+                        FloatingActionButton(onClick = { showAdd = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "Add fixed deposit")
+                        }
+                    }
+                }
+            ) { padding ->
+                when (selectedTab) {
+                    AppTab.DASHBOARD -> DashboardScreen(
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                        total = money.format(total),
+                        monthly = money.format(monthly),
+                        activeCount = activeDeposits.size,
+                        maturityCount = activeDeposits.count { it.maturityDate.isNotBlank() },
+                        pendingForms = activeDeposits.count { it.form121Status.equals("Pending", true) },
+                        money = money,
+                        deposits = activeDeposits.sortedBy { it.maturityDate }.take(3),
+                        onViewDeposits = { selectedTab = AppTab.DEPOSITS }
+                    )
+                    AppTab.DEPOSITS -> DepositsScreen(
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                        deposits = deposits,
+                        sorted = sorted,
+                        groupByBank = groupByBank,
+                        onGroupChange = { groupByBank = it },
+                        sortMode = sortMode,
+                        onSortChange = { sortMode = it },
+                        money = money
+                    )
+                    AppTab.SETTINGS -> SettingsScreen(
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                        fontScale = fontScale,
+                        onFontScaleChange = {
+                            fontScale = it
+                            preferences.edit().putFloat("font_scale", it).apply()
+                        }
+                    )
+                }
+            }
+            if (showAdd) AddFdDialog(
+                onDismiss = { showAdd = false },
+                onSave = { vm.add(it); showAdd = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    modifier: Modifier,
+    total: String,
+    monthly: String,
+    activeCount: Int,
+    maturityCount: Int,
+    pendingForms: Int,
+    money: NumberFormat,
+    deposits: List<FixedDeposit>,
+    onViewDeposits: () -> Unit
+) {
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Your FD overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Total FD investment", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .8f))
+                Text(total, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Estimated monthly interest", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .8f))
+                Text(monthly, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryTile("Active FDs", activeCount.toString(), Modifier.weight(1f))
+            SummaryTile("Form 121 pending", pendingForms.toString(), Modifier.weight(1f))
+        }
+        Text("Upcoming maturities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (deposits.isEmpty()) {
+            Text("No fixed deposits added yet. Open My FDs to add your first deposit.")
+        } else {
+            deposits.forEach { fd ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(fd.bankName, fontWeight = FontWeight.Bold)
+                        Text(money.format(fd.principalAmount), style = MaterialTheme.typography.titleMedium)
+                        Text("Maturity: ${fd.maturityDate}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
-        if (showAdd) AddFdDialog(onDismiss = { showAdd = false }, onSave = { vm.add(it); showAdd = false })
-        if (showSettings) AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("Display settings") },
-            text = { Column {
-                Text("Text size: ${(fontScale * 100).toInt()}%")
-                Slider(value = fontScale, onValueChange = { fontScale = it }, valueRange = .9f..1.5f)
-                Text("The full app-wide font preference will be persisted in a later step.")
-            } },
-            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
-        )
+        OutlinedButton(onClick = onViewDeposits, modifier = Modifier.fillMaxWidth()) {
+            Text("View all fixed deposits")
+        }
+    }
+}
+
+@Composable
+private fun SummaryTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.padding(14.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DepositsScreen(
+    modifier: Modifier,
+    deposits: List<FixedDeposit>,
+    sorted: List<FixedDeposit>,
+    groupByBank: Boolean,
+    onGroupChange: (Boolean) -> Unit,
+    sortMode: SortMode,
+    onSortChange: (SortMode) -> Unit,
+    money: NumberFormat
+) {
+    var expandedSort by remember { mutableStateOf(false) }
+    Column(modifier.padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Text("My Fixed Deposits", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Group by bank",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = groupByBank, onCheckedChange = onGroupChange)
+        }
+        Box {
+            OutlinedButton(onClick = { expandedSort = true }) {
+                Text("Sort: " + when (sortMode) {
+                    SortMode.MATURITY -> "Maturity"
+                    SortMode.AMOUNT_HIGH -> "Amount ↓"
+                    SortMode.AMOUNT_LOW -> "Amount ↑"
+                    SortMode.RATE_HIGH -> "Interest rate ↓"
+                    SortMode.BANK -> "Bank A–Z"
+                })
+            }
+            DropdownMenu(expanded = expandedSort, onDismissRequest = { expandedSort = false }) {
+                listOf(
+                    "Maturity date" to SortMode.MATURITY,
+                    "Amount: high to low" to SortMode.AMOUNT_HIGH,
+                    "Amount: low to high" to SortMode.AMOUNT_LOW,
+                    "Interest rate: high to low" to SortMode.RATE_HIGH,
+                    "Bank name A–Z" to SortMode.BANK
+                ).forEach { (label, mode) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { onSortChange(mode); expandedSort = false })
+                }
+            }
+        }
+        if (deposits.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No fixed deposits added yet", style = MaterialTheme.typography.titleMedium)
+                    Text("Tap + to add the first FD", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else if (groupByBank) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val grouped = sorted.groupBy { it.bankName }
+                grouped.forEach { (bank, itemsForBank) ->
+                    item(key = bank) {
+                        var expanded by remember(bank) { mutableStateOf(true) }
+                        val bankTotal = itemsForBank.sumOf { it.principalAmount }
+                        val bankMonthly = itemsForBank.sumOf { it.estimatedMonthlyInterest }
+                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(bank, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        Text("${itemsForBank.size} deposit(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(money.format(bankTotal), fontWeight = FontWeight.Bold)
+                                    IconButton(onClick = { expanded = !expanded }) { Text(if (expanded) "−" else "+") }
+                                }
+                                Text("Monthly interest equivalent: ${money.format(bankMonthly)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                                if (expanded) itemsForBank.forEach { fd -> FdRow(fd, money) }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sorted, key = { it.id }) { FdRow(it, money) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(modifier: Modifier, fontScale: Float, onFontScaleChange: (Float) -> Unit) {
+    Column(
+        modifier.padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Settings & Accessibility", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Text size", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("${(fontScale * 100).toInt()}%")
+                Slider(value = fontScale, onValueChange = onFontScaleChange, valueRange = 0.9f..1.6f)
+                Text("The selected text size is applied throughout the app and saved on this phone.")
+                Text("Preview: Kanakku Pulla", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Your fixed deposit records are stored locally on this device.")
+            }
+        }
     }
 }
 
@@ -195,28 +375,30 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         title = { Text("Add fixed deposit") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
-                androidx.compose.foundation.rememberScrollState().let { scroll ->
-                    Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(bank, { bank = it }, label = { Text("Bank name *") }, singleLine = true)
-                        OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true)
-                        OutlinedTextField(reference, { reference = it }, label = { Text("FD reference number") }, singleLine = true)
-                        OutlinedTextField(amount, { amount = it }, label = { Text("Deposit amount (₹) *") }, singleLine = true)
-                        OutlinedTextField(rate, { rate = it }, label = { Text("Annual interest rate (%) *") }, singleLine = true)
-                        OutlinedTextField(opening, { opening = it }, label = { Text("Opening date (YYYY-MM-DD)") }, singleLine = true)
-                        OutlinedTextField(maturity, { maturity = it }, label = { Text("Maturity date (YYYY-MM-DD) *") }, singleLine = true)
-                        Text("Interest payout frequency", style = MaterialTheme.typography.labelLarge)
-                        var menu by remember { mutableStateOf(false) }
-                        ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { menu = !menu }) {
-                            OutlinedTextField(frequency, {}, readOnly = true, label = { Text("Payout frequency") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
-                            ExposedDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                listOf("Monthly", "Quarterly", "Half-yearly", "Yearly", "On Maturity").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { frequency = option; menu = false }) }
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(bank, { bank = it }, label = { Text("Bank name *") }, singleLine = true)
+                    OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true)
+                    OutlinedTextField(reference, { reference = it }, label = { Text("FD reference number") }, singleLine = true)
+                    OutlinedTextField(amount, { amount = it }, label = { Text("Deposit amount (₹) *") }, singleLine = true)
+                    OutlinedTextField(rate, { rate = it }, label = { Text("Annual interest rate (%) *") }, singleLine = true)
+                    OutlinedTextField(opening, { opening = it }, label = { Text("Opening date (YYYY-MM-DD)") }, singleLine = true)
+                    OutlinedTextField(maturity, { maturity = it }, label = { Text("Maturity date (YYYY-MM-DD) *") }, singleLine = true)
+                    Text("Interest payout frequency", style = MaterialTheme.typography.labelLarge)
+                    var menu by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { menu = !menu }) {
+                        OutlinedTextField(frequency, {}, readOnly = true, label = { Text("Payout frequency") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        ExposedDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            listOf("Monthly", "Quarterly", "Half-yearly", "Yearly", "On Maturity").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { frequency = option; menu = false })
                             }
                         }
-                        var formMenu by remember { mutableStateOf(false) }
-                        ExposedDropdownMenuBox(expanded = formMenu, onExpandedChange = { formMenu = !formMenu }) {
-                            OutlinedTextField(form, {}, readOnly = true, label = { Text("Form 121 status") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(formMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
-                            ExposedDropdownMenu(expanded = formMenu, onDismissRequest = { formMenu = false }) {
-                                listOf("Pending", "Submitted", "Not applicable").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { form = option; formMenu = false }) }
+                    }
+                    var formMenu by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(expanded = formMenu, onExpandedChange = { formMenu = !formMenu }) {
+                        OutlinedTextField(form, {}, readOnly = true, label = { Text("Form 121 status") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(formMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        ExposedDropdownMenu(expanded = formMenu, onDismissRequest = { formMenu = false }) {
+                            listOf("Pending", "Submitted", "Not applicable").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { form = option; formMenu = false })
                             }
                         }
                     }
@@ -224,9 +406,23 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = bank.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0 && (rate.toDoubleOrNull() ?: -1.0) >= 0 && maturity.isNotBlank(), onClick = {
-                onSave(FixedDeposit(bankName = bank.trim(), branchName = branch.trim(), referenceNumber = reference.trim(), principalAmount = amount.toDouble(), annualRate = rate.toDouble(), openingDate = opening.trim(), maturityDate = maturity.trim(), payoutFrequency = frequency, form121Status = form))
-            }) { Text("Save FD") }
+            TextButton(
+                enabled = bank.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                    (rate.toDoubleOrNull() ?: -1.0) >= 0 && maturity.isNotBlank(),
+                onClick = {
+                    onSave(FixedDeposit(
+                        bankName = bank.trim(),
+                        branchName = branch.trim(),
+                        referenceNumber = reference.trim(),
+                        principalAmount = amount.toDouble(),
+                        annualRate = rate.toDouble(),
+                        openingDate = opening.trim(),
+                        maturityDate = maturity.trim(),
+                        payoutFrequency = frequency,
+                        form121Status = form
+                    ))
+                }
+            ) { Text("Save FD") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
