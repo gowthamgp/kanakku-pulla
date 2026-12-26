@@ -1,6 +1,7 @@
 package com.kanakkupulla.app
 
 import android.os.Bundle
+import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -59,6 +60,15 @@ class FdViewModel(private val dao: FixedDepositDao) : ViewModel() {
     }
 }
 
+private val indianBanks = listOf("State Bank of India", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak Mahindra Bank", "Bank of Baroda", "Punjab National Bank", "Canara Bank", "Union Bank of India", "Indian Bank", "Bank of India", "Central Bank of India", "Indian Overseas Bank", "UCO Bank", "IDBI Bank", "YES Bank", "IndusInd Bank", "Federal Bank", "South Indian Bank", "Karnataka Bank", "Tamilnad Mercantile Bank", "City Union Bank", "Karur Vysya Bank", "RBL Bank", "Bandhan Bank", "AU Small Finance Bank", "Ujjivan Small Finance Bank", "Equitas Small Finance Bank", "Other / Custom")
+private fun formatIndianAmount(raw: String): String {
+    val clean = raw.replace(",", "").filter { it.isDigit() || it == '.' }
+    if (clean.isBlank()) return ""
+    val p = clean.split(".", limit = 2)
+    val w = p[0].ifBlank { "0" }
+    val g = if (w.length <= 3) w else w.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + w.takeLast(3)
+    return if (p.size > 1) g + "." + p[1].take(2) else g
+}
 private enum class SortMode { MATURITY, AMOUNT_HIGH, AMOUNT_LOW, RATE_HIGH, BANK }
 private enum class AppTab { DASHBOARD, DEPOSITS, SETTINGS }
 
@@ -363,7 +373,9 @@ private fun FdRow(fd: FixedDeposit, money: NumberFormat) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
-    var bank by remember { mutableStateOf("") }
+    var bank by remember { mutableStateOf("State Bank of India") }
+    var customBank by remember { mutableStateOf("") }
+    var bankMenu by remember { mutableStateOf(false) }
     var branch by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
@@ -378,13 +390,19 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(bank, { bank = it }, label = { Text("Bank name *") }, singleLine = true)
+                    ExposedDropdownMenuBox(expanded = bankMenu, onExpandedChange = { bankMenu = !bankMenu }) {
+                        OutlinedTextField(bank, {}, readOnly = true, label = { Text("Select bank *") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(bankMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                        ExposedDropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
+                            indianBanks.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { bank = option; bankMenu = false }) }
+                        }
+                    }
+                    if (bank == "Other / Custom") OutlinedTextField(customBank, { customBank = it }, label = { Text("Enter custom bank name *") }, singleLine = true)
                     OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true)
                     OutlinedTextField(reference, { reference = it }, label = { Text("FD reference number") }, singleLine = true)
-                    OutlinedTextField(amount, { amount = it }, label = { Text("Deposit amount (₹) *") }, singleLine = true)
+                    OutlinedTextField(amount, { amount = formatIndianAmount(it) }, label = { Text("Deposit amount (₹) *") }, supportingText = { Text("Indian format, e.g. 12,50,000") }, singleLine = true)
                     OutlinedTextField(rate, { rate = it }, label = { Text("Annual interest rate (%) *") }, singleLine = true)
-                    OutlinedTextField(opening, { opening = it }, label = { Text("Opening date (YYYY-MM-DD)") }, singleLine = true)
-                    OutlinedTextField(maturity, { maturity = it }, label = { Text("Maturity date (YYYY-MM-DD) *") }, singleLine = true)
+                    DateField("Opening date", opening, { opening = it })
+                    DateField("Maturity date *", maturity, { maturity = it })
                     Text("Interest payout frequency", style = MaterialTheme.typography.labelLarge)
                     var menu by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { menu = !menu }) {
@@ -409,14 +427,14 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         },
         confirmButton = {
             TextButton(
-                enabled = bank.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                enabled = (if (bank == "Other / Custom") customBank.isNotBlank() else bank.isNotBlank()) && (amount.replace(",", "").toDoubleOrNull() ?: 0.0) > 0 &&
                     (rate.toDoubleOrNull() ?: -1.0) >= 0 && maturity.isNotBlank(),
                 onClick = {
                     onSave(FixedDeposit(
-                        bankName = bank.trim(),
+                        bankName = (if (bank == "Other / Custom") customBank else bank).trim(),
                         branchName = branch.trim(),
                         referenceNumber = reference.trim(),
-                        principalAmount = amount.toDouble(),
+                        principalAmount = amount.replace(",", "").toDouble(),
                         annualRate = rate.toDouble(),
                         openingDate = opening.trim(),
                         maturityDate = maturity.trim(),
@@ -428,4 +446,19 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
+    val context = LocalContext.current
+    OutlinedButton(onClick = {
+        val c = java.util.Calendar.getInstance()
+        val p = value.split("-")
+        if (p.size == 3) runCatching { c.set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt()) }
+        DatePickerDialog(context, { _, y, m, d ->
+            onValueChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d))
+        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (value.isBlank()) "$label: Choose date" else "$label: $value")
+    }
 }
