@@ -133,9 +133,17 @@ fun KanakkuPullaApp(vm: FdViewModel) {
                 },
                 floatingActionButton = {
                     if (selectedTab == AppTab.DEPOSITS) {
-                        FloatingActionButton(onClick = { showAdd = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add fixed deposit")
-                        }
+                        ExtendedFloatingActionButton(
+                            onClick = { showAdd = true },
+                            icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                            text = { Text("Add FD", fontWeight = FontWeight.Bold) },
+                            containerColor = androidx.compose.ui.graphics.Color(0xFFFFC857),
+                            contentColor = androidx.compose.ui.graphics.Color(0xFF173F2E),
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 8.dp,
+                                pressedElevation = 12.dp
+                            )
+                        )
                     }
                 }
             ) { padding ->
