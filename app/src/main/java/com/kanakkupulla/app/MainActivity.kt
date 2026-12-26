@@ -479,30 +479,43 @@ private fun AddFdDialog(onDismiss: () -> Unit, onSave: (FixedDeposit) -> Unit) {
 @Composable
 private fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
     val context = LocalContext.current
-    OutlinedTextField(
-        value = value,
-        onValueChange = {},
-        readOnly = true,
-        label = { Text(label) },
-        placeholder = { Text("DD MMM YYYY") },
-        trailingIcon = { Icon(Icons.Default.DateRange, contentDescription = "Choose date") },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                val calendar = java.util.Calendar.getInstance()
-                val parts = value.split("-")
-                if (parts.size == 3) runCatching {
-                    calendar.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
-                }
-                DatePickerDialog(
-                    context,
-                    { _, year, month, day ->
-                        onValueChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, day))
-                    },
-                    calendar.get(java.util.Calendar.YEAR),
-                    calendar.get(java.util.Calendar.MONTH),
-                    calendar.get(java.util.Calendar.DAY_OF_MONTH)
-                ).show()
-            }
-    )
+    val openPicker = {
+        val calendar = java.util.Calendar.getInstance()
+        val parts = value.split("-")
+        if (parts.size == 3) runCatching {
+            calendar.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+        }
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                onValueChange(String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, day))
+            },
+            calendar.get(java.util.Calendar.YEAR),
+            calendar.get(java.util.Calendar.MONTH),
+            calendar.get(java.util.Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(label) },
+                placeholder = { Text("DD MMM YYYY") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable { openPicker() }
+            )
+        }
+        IconButton(onClick = { openPicker() }) {
+            Icon(Icons.Default.DateRange, contentDescription = "Choose $label")
+        }
+    }
 }
